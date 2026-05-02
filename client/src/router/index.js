@@ -4,6 +4,7 @@ import CreateView from '../views/CreateView.vue';
 import SimulationView from '../views/SimulationView.vue';
 import CompareView from '../views/CompareView.vue';
 import PlaybackView from '../views/PlaybackView.vue';
+import EventsView from '../views/EventsView.vue';
 
 const routes = [
   {
@@ -30,6 +31,11 @@ const routes = [
     path: '/playback/:pathId',
     name: 'playback',
     component: PlaybackView
+  },
+  {
+    path: '/events',
+    name: 'events',
+    component: EventsView
   }
 ];
 

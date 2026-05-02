@@ -5,6 +5,7 @@
       <nav class="app-nav">
         <router-link to="/" class="nav-link">首页</router-link>
         <router-link to="/create" class="nav-link">创建推演</router-link>
+        <router-link to="/events" class="nav-link">事件管理</router-link>
       </nav>
     </header>
     <main class="app-main">

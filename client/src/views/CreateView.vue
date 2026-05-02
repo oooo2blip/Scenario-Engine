@@ -57,6 +57,54 @@
           <p class="form-hint">选择推演的最大深度，每层会自动生成 2-4 个分支节点</p>
         </div>
         
+        <div class="form-group">
+          <label class="form-label">初始资源配置</label>
+          <div class="resource-group">
+            <div class="resource-item">
+              <label class="resource-label">
+                <span class="resource-icon">💰</span> 初始金钱
+              </label>
+              <input 
+                type="number" 
+                v-model.number="form.initial_money" 
+                class="form-input resource-input"
+                min="0"
+                max="1000"
+              />
+              <span class="resource-range">0-1000</span>
+            </div>
+            
+            <div class="resource-item">
+              <label class="resource-label">
+                <span class="resource-icon">⏱</span> 初始时间
+              </label>
+              <input 
+                type="number" 
+                v-model.number="form.initial_time" 
+                class="form-input resource-input"
+                min="0"
+                max="1000"
+              />
+              <span class="resource-range">0-1000</span>
+            </div>
+            
+            <div class="resource-item">
+              <label class="resource-label">
+                <span class="resource-icon">⚡</span> 初始精力
+              </label>
+              <input 
+                type="number" 
+                v-model.number="form.initial_energy" 
+                class="form-input resource-input"
+                min="0"
+                max="1000"
+              />
+              <span class="resource-range">0-1000</span>
+            </div>
+          </div>
+          <p class="form-hint">设置推演开始时的初始资源，每个决策会消耗对应的资源</p>
+        </div>
+        
         <div class="form-actions">
           <button type="button" class="btn btn-secondary" @click="goBack">
             取消
@@ -81,7 +129,10 @@ export default {
         title: '',
         description: '',
         initial_state: '',
-        depth: 3
+        depth: 3,
+        initial_money: 100,
+        initial_time: 100,
+        initial_energy: 100
       },
       submitting: false
     };
@@ -225,5 +276,41 @@ export default {
 
 .btn-secondary:hover {
   background-color: #e0e0e0;
+}
+
+.resource-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+
+.resource-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  background-color: #f8f9fa;
+  border-radius: 8px;
+  border: 1px solid #e9ecef;
+}
+
+.resource-label {
+  font-weight: 500;
+  color: #495057;
+  font-size: 0.9rem;
+}
+
+.resource-icon {
+  margin-right: 0.3rem;
+}
+
+.resource-input {
+  width: 100%;
+}
+
+.resource-range {
+  font-size: 0.8rem;
+  color: #868e96;
+  text-align: right;
 }
 </style>
