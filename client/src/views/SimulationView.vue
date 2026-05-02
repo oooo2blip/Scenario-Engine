@@ -3,6 +3,46 @@
     <div v-if="loading" class="loading">加载中...</div>
     
     <div v-else class="simulation-container">
+      <div v-if="showOutcomePanel" class="outcome-overlay" @click="closeOutcomePanel">
+        <div class="outcome-panel" @click.stop>
+          <div class="outcome-header" :class="outcomeTypeClass">
+            <span class="outcome-icon">{{ outcomeIcon }}</span>
+            <h2 class="outcome-title">{{ gameState.outcome?.name || '游戏结束' }}</h2>
+          </div>
+          <div class="outcome-content">
+            <p class="outcome-desc">{{ gameState.outcome?.desc || '本次推演已结束' }}</p>
+            
+            <div class="outcome-stats">
+              <div class="outcome-stat">
+                <span class="stat-label">最终评分</span>
+                <span class="stat-value highlight">{{ gameState.outcome?.score || finalScore }}</span>
+              </div>
+              <div class="outcome-stat">
+                <span class="stat-label">存活回合</span>
+                <span class="stat-value">{{ gameState.current_turn }} / {{ gameState.max_turn }}</span>
+              </div>
+              <div class="outcome-stat">
+                <span class="stat-label">策略类型</span>
+                <span class="stat-value">{{ gameState.strategy_profile?.type || '平衡' }}</span>
+              </div>
+            </div>
+            
+            <div class="outcome-resources">
+              <h4>最终资源</h4>
+              <div class="resource-summary">
+                <span class="resource-item">💰 {{ gameState.resources?.money || 0 }}</span>
+                <span class="resource-item">⏱ {{ gameState.resources?.time || 0 }}</span>
+                <span class="resource-item">⚡ {{ gameState.resources?.energy || 0 }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="outcome-actions">
+            <button class="btn btn-primary" @click="goToLeaderboard">查看排行榜</button>
+            <button class="btn btn-secondary" @click="restartGame">重新开始</button>
+          </div>
+        </div>
+      </div>
+      
       <div v-if="triggeredEvent" class="event-notification" :class="triggeredEvent.effect?.event_type">
         <div class="event-header">
           <span class="event-icon">{{ getEventIcon(triggeredEvent.effect?.event_type) }}</span>
@@ -17,6 +57,39 @@
         <button class="btn btn-close-event" @click="closeEvent">知道了</button>
       </div>
       
+      <div class="top-bar">
+        <div class="turn-info">
+          <span class="turn-label">回合</span>
+          <span class="turn-value">{{ gameState.current_turn }} / {{ gameState.max_turn }}</span>
+          <div class="turn-progress">
+            <div class="turn-progress-bar" :style="{ width: turnProgressPercent + '%' }"></div>
+          </div>
+        </div>
+        
+        <div class="state-info" v-if="stateDisplay">
+          <div class="state-item" :title="stateDisplay.wealth_level.description">
+            <span class="state-icon">💰</span>
+            <span class="state-value">{{ stateDisplay.wealth_level.name }}</span>
+          </div>
+          <div class="state-item" :title="stateDisplay.stress_level.description">
+            <span class="state-icon">💆</span>
+            <span class="state-value">{{ stateDisplay.stress_level.name }}</span>
+          </div>
+          <div class="state-item" :title="stateDisplay.stage.description">
+            <span class="state-icon">📈</span>
+            <span class="state-value">{{ stateDisplay.stage.name }}</span>
+          </div>
+        </div>
+        
+        <div class="strategy-info" v-if="strategyAnalysis">
+          <span class="strategy-label">策略:</span>
+          <span class="strategy-type" :class="strategyTypeClass">
+            {{ strategyAnalysis.type }}
+          </span>
+          <span class="strategy-score">({{ strategyAnalysis.score }}分)</span>
+        </div>
+      </div>
+      
       <div class="resource-bar">
         <div class="resource-info">
           <h3 class="scenario-title">{{ scenario?.title }}</h3>
@@ -24,22 +97,22 @@
             <div class="resource-item">
               <span class="resource-icon">💰</span>
               <span class="resource-label">金钱</span>
-              <span class="resource-value" :class="{'resource-low': resources.money < 30}">
-                {{ resources.money }}
+              <span class="resource-value" :class="{'resource-low': gameState.resources?.money < 30}">
+                {{ gameState.resources?.money || 0 }}
               </span>
             </div>
             <div class="resource-item">
               <span class="resource-icon">⏱</span>
               <span class="resource-label">时间</span>
-              <span class="resource-value" :class="{'resource-low': resources.time < 30}">
-                {{ resources.time }}
+              <span class="resource-value" :class="{'resource-low': gameState.resources?.time < 30}">
+                {{ gameState.resources?.time || 0 }}
               </span>
             </div>
             <div class="resource-item">
               <span class="resource-icon">⚡</span>
               <span class="resource-label">精力</span>
-              <span class="resource-value" :class="{'resource-low': resources.energy < 30}">
-                {{ resources.energy }}
+              <span class="resource-value" :class="{'resource-low': gameState.resources?.energy < 30}">
+                {{ gameState.resources?.energy || 0 }}
               </span>
             </div>
           </div>
@@ -60,14 +133,14 @@
         
         <div class="path-actions">
           <button 
-            v-if="selectedPathNodes.length > 0" 
+            v-if="selectedPathNodes.length > 0 && !gameState.is_completed" 
             class="btn btn-secondary"
-            @click="resetPath"
+            @click="showResetConfirm = true"
           >
             重置路径
           </button>
           <button 
-            v-if="canSavePath" 
+            v-if="canSavePath && !gameState.is_completed" 
             class="btn btn-primary"
             @click="savePath"
             :disabled="saving"
@@ -79,6 +152,12 @@
             @click="goToCompare"
           >
             路径对比
+          </button>
+          <button 
+            class="btn btn-leaderboard"
+            @click="goToLeaderboard"
+          >
+            排行榜
           </button>
         </div>
       </div>
@@ -105,7 +184,7 @@
           <div class="panel-header">
             <h4>推演树</h4>
             <div class="panel-tip">
-              红色背景 = 资源不足无法选择
+              红色 = 资源不足 | 灰色 = 未解锁
             </div>
           </div>
           <div class="tree-container" v-if="treeData.length > 0">
@@ -115,7 +194,8 @@
               :node="node"
               :selected-node-id="selectedNode?.id"
               :selected-path="selectedPath"
-              :current-resources="resources"
+              :current-resources="gameState.resources"
+              :unlock-checks="unlockChecks"
               @select="handleNodeSelect"
             />
           </div>
@@ -178,17 +258,17 @@
                   <span class="cost-label">收益</span>
                   <span class="cost-value">+{{ selectedNode.reward_score || 0 }}</span>
                 </div>
-                <div class="cost-block" :class="{'blocked': resources.money < (selectedNode.cost_money || 0)}">
+                <div class="cost-block" :class="{'blocked': !canAffordNode(selectedNode)}">
                   <span class="cost-icon">💰</span>
                   <span class="cost-label">金钱</span>
                   <span class="cost-value">-{{ selectedNode.cost_money || 0 }}</span>
                 </div>
-                <div class="cost-block" :class="{'blocked': resources.time < (selectedNode.cost_time || 0)}">
+                <div class="cost-block" :class="{'blocked': gameState.resources?.time < (selectedNode.cost_time || 0)}">
                   <span class="cost-icon">⏱</span>
                   <span class="cost-label">时间</span>
                   <span class="cost-value">-{{ selectedNode.cost_time || 0 }}</span>
                 </div>
-                <div class="cost-block" :class="{'blocked': resources.energy < (selectedNode.cost_energy || 0)}">
+                <div class="cost-block" :class="{'blocked': gameState.resources?.energy < (selectedNode.cost_energy || 0)}">
                   <span class="cost-icon">⚡</span>
                   <span class="cost-label">精力</span>
                   <span class="cost-value">-{{ selectedNode.cost_energy || 0 }}</span>
@@ -196,18 +276,36 @@
               </div>
             </div>
             
+            <div class="unlock-check" v-if="!selectedNode.is_root && currentUnlockCheck">
+              <label>解锁条件</label>
+              <div v-if="currentUnlockCheck.conditions && currentUnlockCheck.conditions.length > 0">
+                <div 
+                  v-for="(cond, idx) in currentUnlockCheck.conditions" 
+                  :key="idx"
+                  class="check-item" 
+                  :class="{'passed': cond.met}"
+                >
+                  {{ getConditionLabel(cond) }}
+                  <span class="check-icon">{{ cond.met ? '✓' : '✗' }}</span>
+                </div>
+              </div>
+              <div v-else class="no-conditions">
+                此节点无需特殊解锁条件
+              </div>
+            </div>
+            
             <div class="resource-check" v-if="!selectedNode.is_root && !isNodeInPath">
-              <div class="check-item" :class="{'passed': resources.money >= (selectedNode.cost_money || 0)}">
-                金钱: {{ resources.money }} >= {{ selectedNode.cost_money || 0 }}
-                <span class="check-icon">{{ resources.money >= (selectedNode.cost_money || 0) ? '✓' : '✗' }}</span>
+              <div class="check-item" :class="{'passed': gameState.resources?.money >= (selectedNode.cost_money || 0)}">
+                金钱: {{ gameState.resources?.money || 0 }} >= {{ selectedNode.cost_money || 0 }}
+                <span class="check-icon">{{ gameState.resources?.money >= (selectedNode.cost_money || 0) ? '✓' : '✗' }}</span>
               </div>
-              <div class="check-item" :class="{'passed': resources.time >= (selectedNode.cost_time || 0)}">
-                时间: {{ resources.time }} >= {{ selectedNode.cost_time || 0 }}
-                <span class="check-icon">{{ resources.time >= (selectedNode.cost_time || 0) ? '✓' : '✗' }}</span>
+              <div class="check-item" :class="{'passed': gameState.resources?.time >= (selectedNode.cost_time || 0)}">
+                时间: {{ gameState.resources?.time || 0 }} >= {{ selectedNode.cost_time || 0 }}
+                <span class="check-icon">{{ gameState.resources?.time >= (selectedNode.cost_time || 0) ? '✓' : '✗' }}</span>
               </div>
-              <div class="check-item" :class="{'passed': resources.energy >= (selectedNode.cost_energy || 0)}">
-                精力: {{ resources.energy }} >= {{ selectedNode.cost_energy || 0 }}
-                <span class="check-icon">{{ resources.energy >= (selectedNode.cost_energy || 0) ? '✓' : '✗' }}</span>
+              <div class="check-item" :class="{'passed': gameState.resources?.energy >= (selectedNode.cost_energy || 0)}">
+                精力: {{ gameState.resources?.energy || 0 }} >= {{ selectedNode.cost_energy || 0 }}
+                <span class="check-icon">{{ gameState.resources?.energy >= (selectedNode.cost_energy || 0) ? '✓' : '✗' }}</span>
               </div>
             </div>
             
@@ -225,17 +323,20 @@
                 <p v-if="!canAffordSelectedNode && !selectedNode.is_root && !isNodeInPath" class="warning">
                   ⚠️ 资源不足，无法选择此节点
                 </p>
+                <p v-if="!isNodeUnlocked && !selectedNode.is_root && !isNodeInPath" class="warning">
+                  🔒 节点未解锁，请查看解锁条件
+                </p>
               </div>
               <div class="action-buttons">
                 <button 
-                  v-if="canSelectThisNode && !isNodeInPath && canAffordSelectedNode"
+                  v-if="canSelectThisNode && !isNodeInPath && canAffordSelectedNode && isNodeUnlocked && !gameState.is_completed"
                   class="btn btn-primary btn-select"
                   @click="selectNodeForPath"
                 >
-                  选择此节点
+                  选择此节点 (下一回合)
                 </button>
                 <button 
-                  v-if="canTruncateToThisNode"
+                  v-if="canTruncateToThisNode && !gameState.is_completed"
                   class="btn btn-warning btn-select"
                   @click="truncatePathToNode"
                 >
@@ -257,12 +358,38 @@
           </div>
         </div>
       </div>
+      
+      <div v-if="strategyAnalysis && strategyAnalysis.recommendations && strategyAnalysis.recommendations.length > 0" class="strategy-tip-panel">
+        <div class="tip-header">
+          <span class="tip-icon">💡</span>
+          <span class="tip-title">策略分析</span>
+        </div>
+        <div class="tip-content">
+          <p class="tip-desc">{{ strategyAnalysis.description }}</p>
+          <ul class="tip-recommendations">
+            <li v-for="(rec, idx) in strategyAnalysis.recommendations" :key="idx">
+              {{ rec }}
+            </li>
+          </ul>
+        </div>
+      </div>
+      
+      <div v-if="showResetConfirm" class="confirm-overlay" @click="showResetConfirm = false">
+        <div class="confirm-dialog" @click.stop>
+          <h3>确认重置？</h3>
+          <p>这将清空当前选择的 {{ selectedPath.length }} 个节点，并回到初始状态。</p>
+          <div class="confirm-buttons">
+            <button class="btn btn-secondary" @click="showResetConfirm = false">取消</button>
+            <button class="btn btn-danger" @click="resetPath">确认重置</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script>
-import { scenarioApi, pathApi } from '../services/api';
+import { scenarioApi, pathApi, gameApi } from '../services/api';
 import TreeNode from '../components/TreeNode.vue';
 
 export default {
@@ -278,19 +405,44 @@ export default {
       selectedNode: null,
       selectedPath: [],
       saving: false,
-      resources: {
-        money: 100,
-        time: 100,
-        energy: 100
+      sessionId: null,
+      hasActiveSession: false,
+      
+      gameState: {
+        current_turn: 0,
+        max_turn: 15,
+        resources: {
+          money: 100,
+          time: 100,
+          energy: 100
+        },
+        global_state: {
+          wealth_level: 3,
+          stress_level: 3,
+          stage: 1
+        },
+        strategy_profile: {
+          type: '平衡',
+          score: 0,
+          aggressive_count: 0,
+          moderate_count: 0,
+          conservative_count: 0,
+          history: []
+        },
+        selected_nodes: [],
+        events_triggered: [],
+        is_completed: false,
+        outcome: null
       },
-      initialResources: {
-        money: 100,
-        time: 100,
-        energy: 100
-      },
-      resourceHistory: [],
-      eventsTriggered: [],
-      triggeredEvent: null
+      
+      initialGameState: null,
+      triggeredEvent: null,
+      showOutcomePanel: false,
+      showResetConfirm: false,
+      stateDisplay: null,
+      strategyAnalysis: null,
+      unlockChecks: {},
+      currentUnlockCheck: null
     };
   },
   computed: {
@@ -320,6 +472,38 @@ export default {
     totalCostEnergy() {
       return this.selectedPathNodes.reduce((sum, node) => sum + (node.cost_energy || 0), 0);
     },
+    turnProgressPercent() {
+      return Math.round((this.gameState.current_turn / this.gameState.max_turn) * 100);
+    },
+    finalScore() {
+      const totalResources = (this.gameState.resources?.money || 0) + 
+                            (this.gameState.resources?.time || 0) + 
+                            (this.gameState.resources?.energy || 0);
+      return Math.round(totalResources / 3 + this.gameState.current_turn * 10 + this.totalReward * 2);
+    },
+    outcomeTypeClass() {
+      const type = this.gameState.outcome?.type;
+      if (!type) return 'neutral';
+      if (type.includes('success') || type.includes('stable')) return 'success';
+      if (type.includes('crash') || type.includes('failure')) return 'danger';
+      return 'neutral';
+    },
+    outcomeIcon() {
+      const type = this.gameState.outcome?.type;
+      if (!type) return '🎮';
+      if (type === 'success_expansion') return '🏆';
+      if (type === 'stable_survival') return '🛡️';
+      if (type === 'resource_crash') return '💥';
+      if (type === 'high_risk_failure') return '📉';
+      if (type === 'timeout') return '⏰';
+      return '🎮';
+    },
+    strategyTypeClass() {
+      const type = this.strategyAnalysis?.type;
+      if (type === '激进型') return 'aggressive';
+      if (type === '保守型') return 'conservative';
+      return 'moderate';
+    },
     canSelectThisNode() {
       if (!this.selectedNode) return false;
       
@@ -343,13 +527,12 @@ export default {
       return lastNode?.children?.some(c => c.id === this.selectedNode.id);
     },
     canAffordSelectedNode() {
+      return this.canAffordNode(this.selectedNode);
+    },
+    isNodeUnlocked() {
       if (!this.selectedNode || this.selectedNode.is_root) return true;
-      
-      return (
-        this.resources.money >= (this.selectedNode.cost_money || 0) &&
-        this.resources.time >= (this.selectedNode.cost_time || 0) &&
-        this.resources.energy >= (this.selectedNode.cost_energy || 0)
-      );
+      const check = this.unlockChecks[this.selectedNode.id];
+      return !check || check.unlocked;
     },
     isNodeInPath() {
       return this.selectedNode && this.selectedPath.includes(this.selectedNode.id);
@@ -365,10 +548,29 @@ export default {
       return this.selectedPath.length > 0;
     }
   },
-  mounted() {
-    this.loadScenario();
+  async mounted() {
+    await this.loadScenario();
   },
   methods: {
+    canAffordNode(node) {
+      if (!node || node.is_root) return true;
+      return (
+        this.gameState.resources?.money >= (node.cost_money || 0) &&
+        this.gameState.resources?.time >= (node.cost_time || 0) &&
+        this.gameState.resources?.energy >= (node.cost_energy || 0)
+      );
+    },
+    getConditionLabel(cond) {
+      const labels = {
+        wealth_level: `财富水平 >= 等级${cond.required}`,
+        stage: `发展阶段 >= 等级${cond.required}`,
+        money: `金钱 >= ${cond.required}`,
+        time: `时间 >= ${cond.required}`,
+        energy: `精力 >= ${cond.required}`,
+        turn: `回合 >= ${cond.required}`
+      };
+      return labels[cond.type] || `${cond.type}: ${cond.current} / ${cond.required}`;
+    },
     async loadScenario() {
       const scenarioId = this.$route.params.id;
       
@@ -381,13 +583,28 @@ export default {
         this.scenario = scenarioResponse.data;
         this.treeData = treeResponse.data;
         
-        this.initialResources = {
-          money: this.scenario.initial_money || 100,
-          time: this.scenario.initial_time || 100,
-          energy: this.scenario.initial_energy || 100
-        };
-        this.resources = { ...this.initialResources };
-        this.resourceHistory = [{ ...this.resources }];
+        const latestSession = await gameApi.getLatest(scenarioId);
+        if (latestSession.data && latestSession.data.has_active_session) {
+          this.hasActiveSession = true;
+          const confirmed = confirm(
+            `检测到未完成的存档！\n` +
+            `当前回合: ${latestSession.data.game_state?.current_turn || 0} / ${latestSession.data.game_state?.max_turn || 15}\n\n` +
+            `是否继续上次的游戏？\n` +
+            `点击"取消"将开始新游戏。`
+          );
+          
+          if (confirmed) {
+            this.sessionId = latestSession.data.session_id;
+            this.gameState = latestSession.data.game_state;
+            this.selectedPath = this.gameState.selected_nodes?.map(n => n.id) || [];
+            this.stateDisplay = latestSession.data.state_display;
+            this.updateStrategyAnalysis();
+          } else {
+            await this.startNewGame();
+          }
+        } else {
+          await this.startNewGame();
+        }
         
       } catch (error) {
         console.error('加载场景失败:', error);
@@ -396,72 +613,128 @@ export default {
         this.loading = false;
       }
     },
+    async startNewGame() {
+      const scenarioId = this.$route.params.id;
+      
+      try {
+        const response = await gameApi.start(scenarioId, this.scenario?.max_turn || 15);
+        this.sessionId = response.data.session_id;
+        this.gameState = response.data.game_state;
+        this.stateDisplay = response.data.state_display;
+        this.selectedPath = [];
+        
+        this.initialGameState = JSON.parse(JSON.stringify(this.gameState));
+      } catch (error) {
+        console.error('开始新游戏失败:', error);
+        this.initializeDefaultGameState();
+      }
+    },
+    initializeDefaultGameState() {
+      this.gameState = {
+        current_turn: 0,
+        max_turn: this.scenario?.max_turn || 15,
+        resources: {
+          money: this.scenario?.initial_money || 100,
+          time: this.scenario?.initial_time || 100,
+          energy: this.scenario?.initial_energy || 100
+        },
+        global_state: {
+          wealth_level: 3,
+          stress_level: 3,
+          stage: 1
+        },
+        strategy_profile: {
+          type: '平衡',
+          score: 0,
+          aggressive_count: 0,
+          moderate_count: 0,
+          conservative_count: 0,
+          history: []
+        },
+        selected_nodes: [],
+        events_triggered: [],
+        is_completed: false,
+        outcome: null
+      };
+      this.initialGameState = JSON.parse(JSON.stringify(this.gameState));
+    },
     handleNodeSelect(node) {
       this.selectedNode = node;
+      this.checkNodeUnlock(node);
     },
-    async selectNodeForPath() {
-      if (!this.selectedNode) return;
-      
-      if (!this.canAffordSelectedNode && !this.selectedNode.is_root) {
-        alert('资源不足，无法选择此节点！');
+    async checkNodeUnlock(node) {
+      if (!node || node.is_root || !this.sessionId) {
+        this.currentUnlockCheck = null;
         return;
       }
       
-      if (this.selectedPath.length === 0) {
-        if (this.selectedNode.is_root === 1 || this.selectedNode.level === 0) {
-          this.selectedPath = [this.selectedNode.id];
-          await this.checkAndTriggerEvent();
-        }
-      } else {
-        const lastNodeId = this.selectedPath[this.selectedPath.length - 1];
-        const nodeMap = new Map();
-        const flattenTree = (nodes) => {
-          nodes.forEach(node => {
-            nodeMap.set(node.id, node);
-            if (node.children) {
-              flattenTree(node.children);
-            }
-          });
+      try {
+        const response = await gameApi.checkUnlock(this.sessionId, node.id);
+        this.currentUnlockCheck = response.data;
+        this.unlockChecks = {
+          ...this.unlockChecks,
+          [node.id]: response.data
         };
-        flattenTree(this.treeData);
-        
-        const lastNode = nodeMap.get(lastNodeId);
-        if (lastNode?.children?.some(c => c.id === this.selectedNode.id)) {
-          if (!this.selectedNode.is_root) {
-            this.resources.money -= this.selectedNode.cost_money || 0;
-            this.resources.time -= this.selectedNode.cost_time || 0;
-            this.resources.energy -= this.selectedNode.cost_energy || 0;
-          }
-          
-          this.selectedPath.push(this.selectedNode.id);
-          this.resourceHistory.push({ ...this.resources });
-          
-          await this.checkAndTriggerEvent();
-        }
+      } catch (error) {
+        console.error('检查解锁条件失败:', error);
+        this.currentUnlockCheck = null;
       }
     },
-    async checkAndTriggerEvent() {
-      const currentLevel = this.selectedPath.length - 1;
+    async selectNodeForPath() {
+      if (!this.selectedNode || !this.sessionId) return;
+      
+      if (this.gameState.is_completed) {
+        alert('游戏已结束，请重新开始');
+        return;
+      }
       
       try {
-        const response = await pathApi.triggerEvent(currentLevel, this.resources);
+        const response = await gameApi.advance(this.sessionId, this.selectedNode.id);
         
-        if (response.data.triggered) {
-          this.triggeredEvent = response.data;
-          this.eventsTriggered.push({
-            ...response.data,
-            level: currentLevel,
-            nodeId: this.selectedPath[this.selectedPath.length - 1]
-          });
+        if (response.data.success) {
+          this.gameState = response.data.game_state;
+          this.selectedPath = this.gameState.selected_nodes?.map(n => n.id) || [];
+          this.stateDisplay = response.data.state_display;
+          this.strategyAnalysis = response.data.strategy_analysis;
           
-          if (response.data.new_resources) {
-            this.resources = { ...response.data.new_resources };
-            this.resourceHistory[this.resourceHistory.length - 1] = { ...this.resources };
+          if (response.data.triggered_event) {
+            this.triggeredEvent = response.data.triggered_event;
+          }
+          
+          if (response.data.game_ended) {
+            this.gameState.is_completed = true;
+            this.gameState.outcome = response.data.outcome;
+            this.showOutcomePanel = true;
           }
         }
       } catch (error) {
-        console.error('触发事件失败:', error);
+        console.error('推进回合失败:', error);
+        if (error.response?.data?.error) {
+          alert(error.response.data.error);
+        } else {
+          alert('操作失败，请稍后重试');
+        }
       }
+    },
+    updateStrategyAnalysis() {
+      const profile = this.gameState.strategy_profile;
+      if (!profile) return;
+      
+      const total = profile.aggressive_count + profile.moderate_count + profile.conservative_count;
+      if (total === 0) return;
+      
+      this.strategyAnalysis = {
+        type: profile.type,
+        score: profile.score,
+        counts: {
+          aggressive: profile.aggressive_count,
+          moderate: profile.moderate_count,
+          conservative: profile.conservative_count
+        },
+        description: '',
+        recommendations: [],
+        recent_history: profile.history?.slice(-5) || []
+      };
     },
     closeEvent() {
       this.triggeredEvent = null;
@@ -477,52 +750,25 @@ export default {
         const confirmed = confirm(
           `确定要返回此节点吗？\n` +
           `这将移除后面的 ${removedNodes} 个节点选择。\n` +
-          `当前选择的节点: "${this.selectedNode.action}"`
+          `当前选择的节点: "${this.selectedNode.action}"\n\n` +
+          `注意：这将重新开始一个新游戏会话。`
         );
         if (!confirmed) return;
       }
       
       this.selectedPath = this.selectedPath.slice(0, index + 1);
-      
-      this.resources = { ...this.initialResources };
-      this.resourceHistory = [{ ...this.resources }];
-      this.eventsTriggered = [];
-      
-      const nodeMap = new Map();
-      const flattenTree = (nodes) => {
-        nodes.forEach(node => {
-          nodeMap.set(node.id, node);
-          if (node.children) {
-            flattenTree(node.children);
-          }
-        });
-      };
-      flattenTree(this.treeData);
-      
-      for (let i = 1; i < this.selectedPath.length; i++) {
-        const node = nodeMap.get(this.selectedPath[i]);
-        if (node && !node.is_root) {
-          this.resources.money -= node.cost_money || 0;
-          this.resources.time -= node.cost_time || 0;
-          this.resources.energy -= node.cost_energy || 0;
-        }
-        this.resourceHistory.push({ ...this.resources });
-      }
+      this.restartGame();
     },
     resetPath() {
-      if (this.selectedPath.length === 0) return;
-      
-      const confirmed = confirm(
-        '确定要重置路径吗？\n' +
-        `这将清空当前选择的 ${this.selectedPath.length} 个节点。`
-      );
-      if (!confirmed) return;
-      
+      this.showResetConfirm = false;
+      this.restartGame();
+    },
+    async restartGame() {
       this.selectedPath = [];
       this.selectedNode = null;
-      this.resources = { ...this.initialResources };
-      this.resourceHistory = [{ ...this.resources }];
-      this.eventsTriggered = [];
+      this.showOutcomePanel = false;
+      this.triggeredEvent = null;
+      await this.startNewGame();
     },
     async savePath() {
       if (!this.canSavePath) return;
@@ -532,14 +778,30 @@ export default {
       const finalNode = this.selectedPathNodes[this.selectedPathNodes.length - 1];
       
       try {
-        const response = await pathApi.create({
+        const pathResponse = await pathApi.create({
           scenario_id: this.scenario.id,
           node_ids: this.selectedPath,
           final_result: finalNode?.result || '',
-          events_triggered: this.eventsTriggered
+          events_triggered: this.gameState.events_triggered,
+          current_turn: this.gameState.current_turn,
+          max_turn: this.gameState.max_turn,
+          wealth_level: this.gameState.global_state?.wealth_level,
+          stress_level: this.gameState.global_state?.stress_level,
+          stage: this.gameState.global_state?.stage,
+          strategy_type: this.gameState.strategy_profile?.type,
+          strategy_score: this.gameState.strategy_profile?.score
         });
         
-        alert(`路径保存成功！\n最终评分: ${response.data.final_score}\n结果评级: ${response.data.final_rating}`);
+        if (this.sessionId) {
+          await gameApi.complete(this.sessionId, pathResponse.data.id);
+        }
+        
+        alert(
+          `路径保存成功！\n` +
+          `最终评分: ${pathResponse.data.final_score}\n` +
+          `结果评级: ${pathResponse.data.final_rating}\n` +
+          `存活回合: ${this.gameState.current_turn}`
+        );
         this.$router.push(`/compare/${this.scenario.id}`);
       } catch (error) {
         console.error('保存路径失败:', error);
@@ -550,6 +812,12 @@ export default {
     },
     goToCompare() {
       this.$router.push(`/compare/${this.scenario.id}`);
+    },
+    goToLeaderboard() {
+      this.$router.push(`/leaderboard/${this.scenario.id}`);
+    },
+    closeOutcomePanel() {
+      this.showOutcomePanel = false;
     },
     getRiskClass(risk) {
       const riskMap = {
@@ -601,6 +869,258 @@ export default {
   flex-direction: column;
   height: 100%;
   position: relative;
+}
+
+.outcome-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.outcome-panel {
+  background: white;
+  border-radius: 16px;
+  max-width: 500px;
+  width: 90%;
+  overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.4s ease;
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.outcome-header {
+  padding: 2rem;
+  text-align: center;
+}
+
+.outcome-header.success {
+  background: linear-gradient(135deg, #4caf50 0%, #2e7d32 100%);
+}
+
+.outcome-header.danger {
+  background: linear-gradient(135deg, #f44336 0%, #c62828 100%);
+}
+
+.outcome-header.neutral {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.outcome-icon {
+  font-size: 4rem;
+  display: block;
+  margin-bottom: 1rem;
+}
+
+.outcome-title {
+  margin: 0;
+  color: white;
+  font-size: 1.8rem;
+}
+
+.outcome-content {
+  padding: 2rem;
+}
+
+.outcome-desc {
+  color: #666;
+  font-size: 1.05rem;
+  margin: 0 0 1.5rem 0;
+  text-align: center;
+}
+
+.outcome-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.outcome-stat {
+  text-align: center;
+  padding: 1rem;
+  background: #f8f9fa;
+  border-radius: 8px;
+}
+
+.outcome-stat .stat-label {
+  display: block;
+  color: #666;
+  font-size: 0.85rem;
+  margin-bottom: 0.25rem;
+}
+
+.outcome-stat .stat-value {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: #333;
+}
+
+.outcome-stat .stat-value.highlight {
+  color: #667eea;
+  font-size: 1.6rem;
+}
+
+.outcome-resources {
+  background: #f5f7fa;
+  padding: 1rem 1.5rem;
+  border-radius: 8px;
+}
+
+.outcome-resources h4 {
+  margin: 0 0 0.75rem 0;
+  color: #555;
+  font-size: 0.95rem;
+}
+
+.resource-summary {
+  display: flex;
+  justify-content: space-around;
+}
+
+.resource-summary .resource-item {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #333;
+}
+
+.outcome-actions {
+  padding: 1.5rem 2rem 2rem;
+  display: flex;
+  gap: 1rem;
+}
+
+.outcome-actions .btn {
+  flex: 1;
+  padding: 0.875rem;
+  font-size: 1rem;
+}
+
+.top-bar {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 8px;
+  padding: 0.75rem 1.5rem;
+  margin-bottom: 0.75rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.turn-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: white;
+}
+
+.turn-label {
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+.turn-value {
+  font-weight: 700;
+  font-size: 1.2rem;
+}
+
+.turn-progress {
+  width: 100px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.turn-progress-bar {
+  height: 100%;
+  background: white;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.state-info {
+  display: flex;
+  gap: 1rem;
+}
+
+.state-item {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: white;
+  font-size: 0.9rem;
+  background: rgba(255, 255, 255, 0.15);
+  padding: 0.35rem 0.75rem;
+  border-radius: 4px;
+  cursor: help;
+}
+
+.state-icon {
+  font-size: 1rem;
+}
+
+.state-value {
+  font-weight: 500;
+}
+
+.strategy-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: white;
+}
+
+.strategy-label {
+  opacity: 0.9;
+  font-size: 0.9rem;
+}
+
+.strategy-type {
+  padding: 0.25rem 0.75rem;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.strategy-type.aggressive {
+  background: #ff9800;
+}
+
+.strategy-type.conservative {
+  background: #2196f3;
+}
+
+.strategy-type.moderate {
+  background: #4caf50;
+}
+
+.strategy-score {
+  font-size: 0.85rem;
+  opacity: 0.8;
 }
 
 .event-notification {
@@ -1023,6 +1543,27 @@ export default {
   color: #2e7d32;
 }
 
+.unlock-check {
+  background: #fafafa;
+  padding: 1rem;
+  border-radius: 8px;
+  margin-bottom: 1.25rem;
+}
+
+.unlock-check label {
+  display: block;
+  font-weight: 600;
+  color: #555;
+  margin-bottom: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.no-conditions {
+  color: #666;
+  font-size: 0.9rem;
+  padding: 0.5rem 0;
+}
+
 .resource-check {
   background: #fafafa;
   padding: 1rem;
@@ -1106,6 +1647,15 @@ export default {
   background-color: #ffe0b2;
 }
 
+.btn-leaderboard {
+  background-color: #e3f2fd;
+  color: #1565c0;
+}
+
+.btn-leaderboard:hover {
+  background-color: #bbdefb;
+}
+
 .btn-warning {
   background-color: #fff3cd;
   color: #856404;
@@ -1113,6 +1663,15 @@ export default {
 
 .btn-warning:hover {
   background-color: #ffeeba;
+}
+
+.btn-danger {
+  background-color: #f44336;
+  color: white;
+}
+
+.btn-danger:hover {
+  background-color: #d32f2f;
 }
 
 .btn:disabled {
@@ -1135,5 +1694,84 @@ export default {
 
 .action-buttons .btn-select {
   margin-top: 0;
+}
+
+.strategy-tip-panel {
+  background: linear-gradient(135deg, #fff8e1 0%, #ffecb3 100%);
+  border-radius: 8px;
+  padding: 1rem 1.5rem;
+  margin-top: 0.75rem;
+}
+
+.tip-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.tip-icon {
+  font-size: 1.2rem;
+}
+
+.tip-title {
+  font-weight: 600;
+  color: #e65100;
+}
+
+.tip-desc {
+  color: #666;
+  font-size: 0.9rem;
+  margin: 0 0 0.5rem 0;
+}
+
+.tip-recommendations {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.tip-recommendations li {
+  color: #555;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.confirm-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
+}
+
+.confirm-dialog {
+  background: white;
+  border-radius: 12px;
+  padding: 2rem;
+  max-width: 400px;
+  width: 90%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.confirm-dialog h3 {
+  margin: 0 0 1rem 0;
+  color: #333;
+}
+
+.confirm-dialog p {
+  color: #666;
+  line-height: 1.5;
+  margin: 0 0 1.5rem 0;
+}
+
+.confirm-buttons {
+  display: flex;
+  gap: 1rem;
+  justify-content: flex-end;
 }
 </style>

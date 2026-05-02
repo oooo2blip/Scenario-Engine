@@ -9,6 +9,9 @@
         <button class="btn btn-secondary" @click="$router.back()">
           返回
         </button>
+        <button class="btn btn-compare" @click="goToLeaderboard">
+          排行榜
+        </button>
         <button class="btn btn-primary" @click="goToSimulation">
           继续推演
         </button>
@@ -252,6 +255,9 @@ export default {
     },
     goToSimulation() {
       this.$router.push(`/simulation/${this.$route.params.scenarioId}`);
+    },
+    goToLeaderboard() {
+      this.$router.push(`/leaderboard/${this.$route.params.scenarioId}`);
     },
     playbackPath(path) {
       this.$router.push(`/playback/${path.id}`);

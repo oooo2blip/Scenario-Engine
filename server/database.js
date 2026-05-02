@@ -38,6 +38,7 @@ function createTables() {
             initial_money INTEGER DEFAULT 100,
             initial_time INTEGER DEFAULT 100,
             initial_energy INTEGER DEFAULT 100,
+            max_turn INTEGER DEFAULT 15,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `);
@@ -57,7 +58,9 @@ function createTables() {
             reward_score INTEGER DEFAULT 0,
             cost_money INTEGER DEFAULT 10,
             cost_time INTEGER DEFAULT 10,
-            cost_energy INTEGER DEFAULT 10
+            cost_energy INTEGER DEFAULT 10,
+            unlock_conditions TEXT,
+            required_events TEXT
         )
     `);
 
@@ -77,6 +80,15 @@ function createTables() {
             final_score INTEGER DEFAULT 0,
             final_rating TEXT DEFAULT '平衡',
             events_triggered TEXT,
+            current_turn INTEGER DEFAULT 0,
+            max_turn INTEGER DEFAULT 15,
+            wealth_level INTEGER DEFAULT 3,
+            stress_level INTEGER DEFAULT 3,
+            stage INTEGER DEFAULT 1,
+            strategy_type TEXT DEFAULT '平衡',
+            strategy_score INTEGER DEFAULT 0,
+            outcome_type TEXT,
+            outcome_name TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `);
@@ -91,6 +103,56 @@ function createTables() {
             effect_target TEXT NOT NULL,
             effect_value INTEGER NOT NULL,
             event_type TEXT DEFAULT 'neutral'
+        )
+    `);
+
+    dbInstance.run(`
+        CREATE TABLE IF NOT EXISTS game_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scenario_id INTEGER NOT NULL,
+            current_turn INTEGER DEFAULT 0,
+            max_turn INTEGER DEFAULT 15,
+            node_ids TEXT,
+            resources TEXT,
+            global_state TEXT,
+            strategy_profile TEXT,
+            events_triggered TEXT,
+            is_completed INTEGER DEFAULT 0,
+            outcome_type TEXT,
+            outcome_name TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    dbInstance.run(`
+        CREATE TABLE IF NOT EXISTS outcomes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scenario_id INTEGER NOT NULL,
+            path_id INTEGER,
+            outcome_type TEXT NOT NULL,
+            outcome_name TEXT NOT NULL,
+            outcome_description TEXT,
+            final_score INTEGER DEFAULT 0,
+            final_resources TEXT,
+            final_state TEXT,
+            strategy_type TEXT,
+            turns_survived INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    dbInstance.run(`
+        CREATE TABLE IF NOT EXISTS leaderboard (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scenario_id INTEGER NOT NULL,
+            path_id INTEGER,
+            final_score INTEGER DEFAULT 0,
+            turns_survived INTEGER DEFAULT 0,
+            total_resources INTEGER DEFAULT 0,
+            outcome_type TEXT,
+            strategy_type TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `);
     
@@ -115,6 +177,9 @@ function migrateTables() {
         try {
             dbInstance.run(`ALTER TABLE scenarios ADD COLUMN initial_energy INTEGER DEFAULT 100`);
         } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE scenarios ADD COLUMN max_turn INTEGER DEFAULT 15`);
+        } catch (e) {}
     }
     
     if (tableNames.includes('nodes')) {
@@ -132,6 +197,12 @@ function migrateTables() {
         } catch (e) {}
         try {
             dbInstance.run(`ALTER TABLE nodes ADD COLUMN cost_energy INTEGER DEFAULT 10`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE nodes ADD COLUMN unlock_conditions TEXT`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE nodes ADD COLUMN required_events TEXT`);
         } catch (e) {}
     }
     
@@ -165,6 +236,33 @@ function migrateTables() {
         } catch (e) {}
         try {
             dbInstance.run(`ALTER TABLE paths ADD COLUMN events_triggered TEXT`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN current_turn INTEGER DEFAULT 0`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN max_turn INTEGER DEFAULT 15`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN wealth_level INTEGER DEFAULT 3`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN stress_level INTEGER DEFAULT 3`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN stage INTEGER DEFAULT 1`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN strategy_type TEXT DEFAULT '平衡'`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN strategy_score INTEGER DEFAULT 0`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN outcome_type TEXT`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN outcome_name TEXT`);
         } catch (e) {}
     }
 }

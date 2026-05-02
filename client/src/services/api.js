@@ -38,4 +38,23 @@ export const eventApi = {
   batchCreate: (events) => apiClient.post('/events/batch', events)
 };
 
+export const gameApi = {
+  start: (scenarioId, maxTurn) => apiClient.post('/game/start', { scenario_id: scenarioId, max_turn: maxTurn }),
+  getSession: (sessionId) => apiClient.get(`/game/session/${sessionId}`),
+  getLatest: (scenarioId) => apiClient.get(`/game/latest/${scenarioId}`),
+  advance: (sessionId, nodeId) => apiClient.post('/game/advance', { session_id: sessionId, node_id: nodeId }),
+  checkUnlock: (sessionId, nodeId) => apiClient.post('/game/check-unlock', { session_id: sessionId, node_id: nodeId }),
+  complete: (sessionId, pathId) => apiClient.post('/game/complete', { session_id: sessionId, path_id: pathId }),
+  getStrategyAnalysis: (sessionId) => apiClient.get(`/game/strategy-analysis/${sessionId}`),
+  getStateDisplay: (sessionId) => apiClient.get(`/game/state-display/${sessionId}`)
+};
+
+export const leaderboardApi = {
+  get: (scenarioId, sortBy, limit) => apiClient.get(`/leaderboard/${scenarioId}`, { params: { sort_by: sortBy, limit } }),
+  getSummary: (scenarioId) => apiClient.get(`/leaderboard/${scenarioId}/summary`),
+  getOutcomes: (scenarioId) => apiClient.get(`/leaderboard/${scenarioId}/outcomes`),
+  getOutcomeTypes: () => apiClient.get('/leaderboard/outcome-types'),
+  getStrategyTypes: () => apiClient.get('/leaderboard/strategy-types')
+};
+
 export default apiClient;
