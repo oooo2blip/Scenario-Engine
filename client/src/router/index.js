@@ -3,6 +3,7 @@ import HomeView from '../views/HomeView.vue';
 import CreateView from '../views/CreateView.vue';
 import SimulationView from '../views/SimulationView.vue';
 import CompareView from '../views/CompareView.vue';
+import PlaybackView from '../views/PlaybackView.vue';
 
 const routes = [
   {
@@ -24,6 +25,11 @@ const routes = [
     path: '/compare/:scenarioId',
     name: 'compare',
     component: CompareView
+  },
+  {
+    path: '/playback/:pathId',
+    name: 'playback',
+    component: PlaybackView
   }
 ];
 

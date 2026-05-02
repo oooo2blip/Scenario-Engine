@@ -35,6 +35,9 @@ function createTables() {
             description TEXT,
             initial_state TEXT,
             depth INTEGER NOT NULL,
+            initial_money INTEGER DEFAULT 100,
+            initial_time INTEGER DEFAULT 100,
+            initial_energy INTEGER DEFAULT 100,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `);
@@ -49,7 +52,12 @@ function createTables() {
             result TEXT NOT NULL,
             risk_level TEXT NOT NULL,
             tag TEXT NOT NULL,
-            is_root INTEGER DEFAULT 0
+            is_root INTEGER DEFAULT 0,
+            probability REAL DEFAULT 0.25,
+            reward_score INTEGER DEFAULT 0,
+            cost_money INTEGER DEFAULT 10,
+            cost_time INTEGER DEFAULT 10,
+            cost_energy INTEGER DEFAULT 10
         )
     `);
 
@@ -59,11 +67,133 @@ function createTables() {
             scenario_id INTEGER NOT NULL,
             node_ids TEXT NOT NULL,
             final_result TEXT,
+            total_reward INTEGER DEFAULT 0,
+            total_cost_money INTEGER DEFAULT 0,
+            total_cost_time INTEGER DEFAULT 0,
+            total_cost_energy INTEGER DEFAULT 0,
+            remaining_money INTEGER DEFAULT 100,
+            remaining_time INTEGER DEFAULT 100,
+            remaining_energy INTEGER DEFAULT 100,
+            final_score INTEGER DEFAULT 0,
+            final_rating TEXT DEFAULT '平衡',
+            events_triggered TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `);
+
+    dbInstance.run(`
+        CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            trigger_probability REAL DEFAULT 0.15,
+            effect_type TEXT NOT NULL,
+            effect_target TEXT NOT NULL,
+            effect_value INTEGER NOT NULL,
+            event_type TEXT DEFAULT 'neutral'
+        )
+    `);
     
+    migrateTables();
+    seedEvents();
     saveDatabase();
+}
+
+function migrateTables() {
+    const tables = dbInstance.exec(`
+        SELECT name FROM sqlite_master WHERE type='table'
+    `);
+    const tableNames = tables.length > 0 ? tables[0].values.map(v => v[0]) : [];
+    
+    if (tableNames.includes('scenarios')) {
+        try {
+            dbInstance.run(`ALTER TABLE scenarios ADD COLUMN initial_money INTEGER DEFAULT 100`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE scenarios ADD COLUMN initial_time INTEGER DEFAULT 100`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE scenarios ADD COLUMN initial_energy INTEGER DEFAULT 100`);
+        } catch (e) {}
+    }
+    
+    if (tableNames.includes('nodes')) {
+        try {
+            dbInstance.run(`ALTER TABLE nodes ADD COLUMN probability REAL DEFAULT 0.25`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE nodes ADD COLUMN reward_score INTEGER DEFAULT 0`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE nodes ADD COLUMN cost_money INTEGER DEFAULT 10`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE nodes ADD COLUMN cost_time INTEGER DEFAULT 10`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE nodes ADD COLUMN cost_energy INTEGER DEFAULT 10`);
+        } catch (e) {}
+    }
+    
+    if (tableNames.includes('paths')) {
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN total_reward INTEGER DEFAULT 0`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN total_cost_money INTEGER DEFAULT 0`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN total_cost_time INTEGER DEFAULT 0`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN total_cost_energy INTEGER DEFAULT 0`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN remaining_money INTEGER DEFAULT 100`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN remaining_time INTEGER DEFAULT 100`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN remaining_energy INTEGER DEFAULT 100`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN final_score INTEGER DEFAULT 0`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN final_rating TEXT DEFAULT '平衡'`);
+        } catch (e) {}
+        try {
+            dbInstance.run(`ALTER TABLE paths ADD COLUMN events_triggered TEXT`);
+        } catch (e) {}
+    }
+}
+
+function seedEvents() {
+    const existingEvents = dbInstance.exec('SELECT COUNT(*) FROM events');
+    if (existingEvents.length > 0 && existingEvents[0].values[0][0] > 0) {
+        return;
+    }
+    
+    const events = [
+        { title: '突发现金流入', description: '意外获得一笔资金支持', trigger_probability: 0.12, effect_type: 'resource', effect_target: 'money', effect_value: 30, event_type: 'positive' },
+        { title: '时间充裕', description: '项目进度提前，获得额外时间', trigger_probability: 0.1, effect_type: 'resource', effect_target: 'time', effect_value: 25, event_type: 'positive' },
+        { title: '灵感迸发', description: '突然有了好想法，精力充沛', trigger_probability: 0.1, effect_type: 'resource', effect_target: 'energy', effect_value: 20, event_type: 'positive' },
+        { title: '意外收获', description: '前期投入获得了额外回报', trigger_probability: 0.08, effect_type: 'reward', effect_target: 'reward_score', effect_value: 15, event_type: 'positive' },
+        { title: '现金紧张', description: '突发情况需要额外资金', trigger_probability: 0.12, effect_type: 'resource', effect_target: 'money', effect_value: -25, event_type: 'negative' },
+        { title: '时间紧迫', description: '意外情况导致时间不足', trigger_probability: 0.1, effect_type: 'resource', effect_target: 'time', effect_value: -20, event_type: 'negative' },
+        { title: '精力损耗', description: '连续作战导致精力下降', trigger_probability: 0.1, effect_type: 'resource', effect_target: 'energy', effect_value: -15, event_type: 'negative' },
+        { title: '风险增加', description: '外部环境变化导致风险上升', trigger_probability: 0.08, effect_type: 'probability', effect_target: 'reduce_best_probability', effect_value: -0.15, event_type: 'negative' },
+        { title: '贵人相助', description: '获得重要人物的帮助', trigger_probability: 0.06, effect_type: 'multi', effect_target: 'all_resources', effect_value: 15, event_type: 'positive' },
+        { title: '市场波动', description: '市场情况发生变化', trigger_probability: 0.08, effect_type: 'reward', effect_target: 'reward_score', effect_value: -10, event_type: 'negative' }
+    ];
+    
+    events.forEach(e => {
+        dbInstance.run(`
+            INSERT INTO events (title, description, trigger_probability, effect_type, effect_target, effect_value, event_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        `, [e.title, e.description, e.trigger_probability, e.effect_type, e.effect_target, e.effect_value, e.event_type]);
+    });
 }
 
 function saveDatabase() {

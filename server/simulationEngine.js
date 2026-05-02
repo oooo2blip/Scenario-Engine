@@ -3,6 +3,242 @@ const db = require('./database');
 const riskLevels = ['低', '中', '高'];
 const tags = ['收益', '稳定', '激进'];
 
+function calculateNodeScores(action, riskLevel, tag) {
+    const baseReward = 10;
+    const baseCost = 10;
+    
+    let rewardMultiplier = 1;
+    let costMultiplier = 1;
+    let moneyCost = baseCost;
+    let timeCost = baseCost;
+    let energyCost = baseCost;
+    
+    if (tag === '激进') {
+        rewardMultiplier = 1.8;
+        costMultiplier = 1.5;
+    } else if (tag === '收益') {
+        rewardMultiplier = 1.4;
+        costMultiplier = 1.2;
+    } else {
+        rewardMultiplier = 1.0;
+        costMultiplier = 0.8;
+    }
+    
+    if (riskLevel === '高') {
+        rewardMultiplier *= 1.5;
+        moneyCost = Math.round(moneyCost * 1.8);
+        energyCost = Math.round(energyCost * 1.6);
+    } else if (riskLevel === '中') {
+        rewardMultiplier *= 1.2;
+        moneyCost = Math.round(moneyCost * 1.3);
+        timeCost = Math.round(timeCost * 1.2);
+    } else {
+        moneyCost = Math.round(moneyCost * 0.7);
+        timeCost = Math.round(timeCost * 0.6);
+        energyCost = Math.round(energyCost * 0.7);
+    }
+    
+    if (action.includes('投资') || action.includes('并购') || action.includes('扩张')) {
+        moneyCost = Math.round(moneyCost * 2);
+    }
+    if (action.includes('研发') || action.includes('创新') || action.includes('技术')) {
+        timeCost = Math.round(timeCost * 1.8);
+        energyCost = Math.round(energyCost * 1.5);
+    }
+    if (action.includes('优化') || action.includes('精简') || action.includes('效率')) {
+        timeCost = Math.round(timeCost * 0.6);
+        energyCost = Math.round(energyCost * 0.8);
+    }
+    
+    return {
+        reward_score: Math.round(baseReward * rewardMultiplier),
+        cost_money: Math.max(1, moneyCost),
+        cost_time: Math.max(1, timeCost),
+        cost_energy: Math.max(1, energyCost)
+    };
+}
+
+function distributeProbabilities(nodes) {
+    if (!nodes || nodes.length === 0) return [];
+    
+    const count = nodes.length;
+    let probabilities = [];
+    
+    const highRiskNodes = nodes.filter(n => n.risk_level === '高');
+    const mediumRiskNodes = nodes.filter(n => n.risk_level === '中');
+    const lowRiskNodes = nodes.filter(n => n.risk_level === '低');
+    
+    const baseProb = 1 / count;
+    let totalAllocated = 0;
+    
+    const resultNodes = nodes.map((node, index) => {
+        let prob = baseProb;
+        
+        if (node.tag === '激进') {
+            prob *= 0.7;
+        } else if (node.tag === '稳定') {
+            prob *= 1.3;
+        }
+        
+        if (node.risk_level === '高') {
+            prob *= 0.6;
+        } else if (node.risk_level === '低') {
+            prob *= 1.4;
+        }
+        
+        totalAllocated += prob;
+        
+        return { ...node, _tempProb: prob };
+    });
+    
+    const normalizedNodes = resultNodes.map(node => ({
+        ...node,
+        probability: Math.round((node._tempProb / totalAllocated) * 1000) / 1000
+    }));
+    
+    let sum = normalizedNodes.reduce((acc, n) => acc + n.probability, 0);
+    if (Math.abs(sum - 1) > 0.001) {
+        const diff = 1 - sum;
+        normalizedNodes[0].probability = Math.round((normalizedNodes[0].probability + diff) * 1000) / 1000;
+    }
+    
+    return normalizedNodes;
+}
+
+function getAllEvents() {
+    return new Promise((resolve, reject) => {
+        db.all('SELECT * FROM events', (err, events) => {
+            if (err) {
+                reject(err);
+                return;
+            }
+            resolve(events);
+        });
+    });
+}
+
+async function triggerRandomEvent(level, resources, eventsCache) {
+    const events = eventsCache || await getAllEvents();
+    
+    for (const event of events) {
+        if (Math.random() < event.trigger_probability) {
+            const effect = applyEventEffect(event, resources);
+            return {
+                event,
+                effect,
+                affected_resources: effect.resources
+            };
+        }
+    }
+    
+    return null;
+}
+
+function applyEventEffect(event, resources) {
+    const newResources = { ...resources };
+    const details = [];
+    
+    switch (event.effect_type) {
+        case 'resource':
+            if (event.effect_target === 'money') {
+                newResources.money = Math.max(0, newResources.money + event.effect_value);
+                details.push(`金钱 ${event.effect_value > 0 ? '+' : ''}${event.effect_value}`);
+            } else if (event.effect_target === 'time') {
+                newResources.time = Math.max(0, newResources.time + event.effect_value);
+                details.push(`时间 ${event.effect_value > 0 ? '+' : ''}${event.effect_value}`);
+            } else if (event.effect_target === 'energy') {
+                newResources.energy = Math.max(0, newResources.energy + event.effect_value);
+                details.push(`精力 ${event.effect_value > 0 ? '+' : ''}${event.effect_value}`);
+            }
+            break;
+            
+        case 'reward':
+            details.push(`收益 ${event.effect_value > 0 ? '+' : ''}${event.effect_value}`);
+            break;
+            
+        case 'probability':
+            details.push(`概率影响 ${event.effect_value}`);
+            break;
+            
+        case 'multi':
+            if (event.effect_target === 'all_resources') {
+                newResources.money = Math.max(0, newResources.money + event.effect_value);
+                newResources.time = Math.max(0, newResources.time + event.effect_value);
+                newResources.energy = Math.max(0, newResources.energy + event.effect_value);
+                details.push(`所有资源 +${event.effect_value}`);
+            }
+            break;
+    }
+    
+    return {
+        resources: newResources,
+        details,
+        event_type: event.event_type
+    };
+}
+
+function checkResourceAvailability(resources, nodeCosts) {
+    return {
+        money: resources.money >= nodeCosts.cost_money,
+        time: resources.time >= nodeCosts.cost_time,
+        energy: resources.energy >= nodeCosts.cost_energy,
+        canSelect: resources.money >= nodeCosts.cost_money &&
+                   resources.time >= nodeCosts.cost_time &&
+                   resources.energy >= nodeCosts.cost_energy
+    };
+}
+
+function deductResources(resources, nodeCosts) {
+    return {
+        money: resources.money - nodeCosts.cost_money,
+        time: resources.time - nodeCosts.cost_time,
+        energy: resources.energy - nodeCosts.cost_energy
+    };
+}
+
+function calculateFinalScore(pathData) {
+    const {
+        total_reward,
+        total_cost_money,
+        total_cost_time,
+        total_cost_energy,
+        remaining_money,
+        remaining_time,
+        remaining_energy,
+        riskDistribution
+    } = pathData;
+    
+    const resourceScore = (remaining_money + remaining_time + remaining_energy) / 3;
+    const costScore = (total_cost_money + total_cost_time + total_cost_energy) / 3;
+    const efficiencyScore = costScore > 0 ? (total_reward / costScore) * 50 : 0;
+    
+    let riskPenalty = 0;
+    if (riskDistribution) {
+        riskPenalty = (riskDistribution['高'] || 0) * 15 + (riskDistribution['中'] || 0) * 5;
+    }
+    
+    const finalScore = Math.round(
+        total_reward * 2 +
+        resourceScore * 1.5 +
+        efficiencyScore -
+        riskPenalty
+    );
+    
+    let finalRating = '平衡';
+    if (finalScore >= 150) {
+        finalRating = '成功';
+    } else if (finalScore >= 80) {
+        finalRating = '平衡';
+    } else {
+        finalRating = '失败';
+    }
+    
+    return {
+        final_score: Math.max(0, finalScore),
+        final_rating: finalRating
+    };
+}
+
 const scenarioTypes = {
     business: {
         name: '企业战略',
@@ -381,6 +617,7 @@ async function generateNodesAsync(scenarioId, parentId, level, maxDepth) {
     );
     
     const usedActions = new Set();
+    const generatedNodes = [];
     
     for (let i = 0; i < childCount; i++) {
         let action = getRandomItem(actionTemplates);
@@ -393,6 +630,8 @@ async function generateNodesAsync(scenarioId, parentId, level, maxDepth) {
         const result = getRandomItem(resultTemplates);
         const riskLevel = getRiskLevelByAction(action);
         const tag = getTagByAction(action, riskLevel);
+        
+        const scores = calculateNodeScores(action, riskLevel, tag);
 
         const nodeData = {
             scenario_id: scenarioId,
@@ -401,17 +640,36 @@ async function generateNodesAsync(scenarioId, parentId, level, maxDepth) {
             action: action,
             result: result,
             risk_level: riskLevel,
-            tag: tag
+            tag: tag,
+            reward_score: scores.reward_score,
+            cost_money: scores.cost_money,
+            cost_time: scores.cost_time,
+            cost_energy: scores.cost_energy,
+            probability: 0
         };
 
         const resultSql = await runSqlAsync(`
-            INSERT INTO nodes (scenario_id, parent_id, level, action, result, risk_level, tag)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO nodes (scenario_id, parent_id, level, action, result, risk_level, tag, reward_score, cost_money, cost_time, cost_energy)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [nodeData.scenario_id, nodeData.parent_id, nodeData.level, 
-            nodeData.action, nodeData.result, nodeData.risk_level, nodeData.tag]);
+            nodeData.action, nodeData.result, nodeData.risk_level, nodeData.tag,
+            nodeData.reward_score, nodeData.cost_money, nodeData.cost_time, nodeData.cost_energy]);
         
         const newNodeId = resultSql.lastID;
-        await generateNodesAsync(scenarioId, newNodeId, level + 1, maxDepth);
+        generatedNodes.push({
+            id: newNodeId,
+            ...nodeData
+        });
+    }
+    
+    const nodesWithProbability = distributeProbabilities(generatedNodes);
+    
+    for (const node of nodesWithProbability) {
+        await runSqlAsync(`
+            UPDATE nodes SET probability = ? WHERE id = ?
+        `, [node.probability, node.id]);
+        
+        await generateNodesAsync(scenarioId, node.id, level + 1, maxDepth);
     }
 }
 
@@ -431,8 +689,8 @@ async function createSimulationTreeAsync(scenarioId, depth) {
         : `基于场景信息，${scenarioTypes[scenarioType].name}推演已准备就绪`;
 
     const rootResult = await runSqlAsync(`
-        INSERT INTO nodes (scenario_id, parent_id, level, action, result, risk_level, tag, is_root)
-        VALUES (?, NULL, 0, ?, ?, '低', '稳定', 1)
+        INSERT INTO nodes (scenario_id, parent_id, level, action, result, risk_level, tag, is_root, probability, reward_score, cost_money, cost_time, cost_energy)
+        VALUES (?, NULL, 0, ?, ?, '低', '稳定', 1, 1.0, 0, 0, 0, 0)
     `, [scenarioId, rootAction, rootResultText]);
     
     const rootNodeId = rootResult.lastID;
@@ -502,5 +760,13 @@ module.exports = {
     getTreeByScenarioId,
     getPathNodes,
     detectScenarioType,
-    scenarioTypes
+    scenarioTypes,
+    calculateNodeScores,
+    distributeProbabilities,
+    getAllEvents,
+    triggerRandomEvent,
+    checkResourceAvailability,
+    deductResources,
+    calculateFinalScore,
+    applyEventEffect
 };
