@@ -6,6 +6,8 @@ const { initDatabase } = require('./database');
 const scenariosRouter = require('./routes/scenarios');
 const pathsRouter = require('./routes/paths');
 const eventsRouter = require('./routes/events');
+const gameRouter = require('./routes/game');
+const leaderboardRouter = require('./routes/leaderboard');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -17,6 +19,8 @@ app.use(bodyParser.urlencoded({ extended: true }));
 app.use('/api/scenarios', scenariosRouter);
 app.use('/api/paths', pathsRouter);
 app.use('/api/events', eventsRouter);
+app.use('/api/game', gameRouter);
+app.use('/api/leaderboard', leaderboardRouter);
 
 app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', message: 'Scenario Engine API is running' });

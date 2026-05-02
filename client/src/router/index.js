@@ -5,6 +5,7 @@ import SimulationView from '../views/SimulationView.vue';
 import CompareView from '../views/CompareView.vue';
 import PlaybackView from '../views/PlaybackView.vue';
 import EventsView from '../views/EventsView.vue';
+import LeaderboardView from '../views/LeaderboardView.vue';
 
 const routes = [
   {
@@ -36,6 +37,11 @@ const routes = [
     path: '/events',
     name: 'events',
     component: EventsView
+  },
+  {
+    path: '/leaderboard/:scenarioId',
+    name: 'leaderboard',
+    component: LeaderboardView
   }
 ];
 
