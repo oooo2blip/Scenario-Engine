@@ -23,7 +23,10 @@ export const pathApi = {
   getById: (id) => apiClient.get(`/paths/${id}`),
   create: (data) => apiClient.post('/paths', data),
   compare: (scenarioId) => apiClient.get(`/paths/compare/${scenarioId}`),
-  delete: (id) => apiClient.delete(`/paths/${id}`)
+  delete: (id) => apiClient.delete(`/paths/${id}`),
+  checkResources: (resources, nodeCosts) => apiClient.post('/paths/check-resources', { resources, node_costs: nodeCosts }),
+  triggerEvent: (level, resources) => apiClient.post('/paths/trigger-event', { level, resources }),
+  calculateFinal: (pathData) => apiClient.post('/paths/calculate-final', pathData)
 };
 
 export default apiClient;

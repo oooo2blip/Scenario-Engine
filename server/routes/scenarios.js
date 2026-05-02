@@ -32,17 +32,21 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-    const { title, description, initial_state, depth } = req.body;
+    const { title, description, initial_state, depth, initial_money, initial_time, initial_energy } = req.body;
     
     if (!title || !depth || depth < 1 || depth > 5) {
         res.status(400).json({ error: 'Title and valid depth (1-5) are required' });
         return;
     }
 
+    const money = initial_money !== undefined ? initial_money : 100;
+    const time = initial_time !== undefined ? initial_time : 100;
+    const energy = initial_energy !== undefined ? initial_energy : 100;
+
     db.run(`
-        INSERT INTO scenarios (title, description, initial_state, depth)
-        VALUES (?, ?, ?, ?)
-    `, [title, description, initial_state, depth], function(err) {
+        INSERT INTO scenarios (title, description, initial_state, depth, initial_money, initial_time, initial_energy)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    `, [title, description, initial_state, depth, money, time, energy], function(err) {
         if (err) {
             res.status(500).json({ error: err.message });
             return;
@@ -62,6 +66,9 @@ router.post('/', (req, res) => {
                 description, 
                 initial_state, 
                 depth,
+                initial_money: money,
+                initial_time: time,
+                initial_energy: energy,
                 message: 'Scenario created successfully with simulation tree'
             });
         });
