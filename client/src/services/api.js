@@ -46,7 +46,10 @@ export const gameApi = {
   checkUnlock: (sessionId, nodeId) => apiClient.post('/game/check-unlock', { session_id: sessionId, node_id: nodeId }),
   complete: (sessionId, pathId) => apiClient.post('/game/complete', { session_id: sessionId, path_id: pathId }),
   getStrategyAnalysis: (sessionId) => apiClient.get(`/game/strategy-analysis/${sessionId}`),
-  getStateDisplay: (sessionId) => apiClient.get(`/game/state-display/${sessionId}`)
+  getStateDisplay: (sessionId) => apiClient.get(`/game/state-display/${sessionId}`),
+  canUndo: (sessionId) => apiClient.get(`/game/can-undo/${sessionId}`),
+  undo: (sessionId) => apiClient.post('/game/undo', { session_id: sessionId }),
+  deleteSession: (sessionId) => apiClient.delete(`/game/session/${sessionId}`)
 };
 
 export const leaderboardApi = {

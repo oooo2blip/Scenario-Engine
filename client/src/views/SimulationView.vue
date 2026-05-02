@@ -43,6 +43,107 @@
         </div>
       </div>
       
+      <div v-if="showSessionConfirm" class="session-overlay">
+        <div class="session-dialog">
+          <div class="session-header">
+            <span class="session-icon">📂</span>
+            <h3>检测到未完成的存档</h3>
+          </div>
+          
+          <div v-if="pendingSession" class="session-info">
+            <div class="info-row">
+              <span class="info-label">当前回合</span>
+              <span class="info-value">
+                {{ pendingSession.session_info?.current_turn || 0 }} / {{ pendingSession.session_info?.max_turn || 15 }}
+              </span>
+            </div>
+            <div class="info-row">
+              <span class="info-label">策略类型</span>
+              <span class="info-value">
+                <span class="strategy-badge" :class="getStrategyClass(pendingSession.session_info?.strategy_type)">
+                  {{ pendingSession.session_info?.strategy_type || '平衡' }}
+                </span>
+              </span>
+            </div>
+            <div class="info-row">
+              <span class="info-label">已选择节点</span>
+              <span class="info-value">{{ pendingSession.session_info?.total_choices || 0 }} 个</span>
+            </div>
+            
+            <div v-if="pendingSession.session_info?.resources" class="resource-preview">
+              <h4>当前资源</h4>
+              <div class="resource-summary-small">
+                <span class="resource-item">💰 {{ pendingSession.session_info.resources.money }}</span>
+                <span class="resource-item">⏱ {{ pendingSession.session_info.resources.time }}</span>
+                <span class="resource-item">⚡ {{ pendingSession.session_info.resources.energy }}</span>
+              </div>
+            </div>
+            
+            <div v-if="pendingSession.session_info?.global_state" class="state-preview">
+              <h4>当前状态</h4>
+              <div class="state-items">
+                <span class="state-item">
+                  <span class="state-icon">💰</span>
+                  <span>{{ getWealthLevelName(pendingSession.session_info.global_state.wealth_level) }}</span>
+                </span>
+                <span class="state-item">
+                  <span class="state-icon">💆</span>
+                  <span>{{ getStressLevelName(pendingSession.session_info.global_state.stress_level) }}</span>
+                </span>
+                <span class="state-item">
+                  <span class="state-icon">📈</span>
+                  <span>{{ getStageName(pendingSession.session_info.global_state.stage) }}</span>
+                </span>
+              </div>
+            </div>
+            
+            <p class="session-hint">您可以继续上次的游戏，或开始新游戏（将覆盖原存档）</p>
+          </div>
+          
+          <div class="session-actions">
+            <button class="btn btn-secondary" @click="startNewAndDiscard">
+              开始新游戏
+            </button>
+            <button class="btn btn-primary" @click="continueSession">
+              继续上次
+            </button>
+          </div>
+        </div>
+      </div>
+      
+      <div v-if="showUndoConfirm" class="confirm-overlay" @click="showUndoConfirm = false">
+        <div class="confirm-dialog undo-dialog" @click.stop>
+          <div class="confirm-header">
+            <span class="confirm-icon">↩️</span>
+            <h3>确认撤销上一步？</h3>
+          </div>
+          
+          <div v-if="lastUndoNode" class="undo-info">
+            <p>将撤销选择的节点:</p>
+            <div class="undo-node-preview">
+              <span class="node-action">"{{ lastUndoNode.action }}"</span>
+              <span class="node-risk" :class="'risk-' + getRiskClass(lastUndoNode.risk_level)">
+                {{ lastUndoNode.risk_level }}风险
+              </span>
+              <span class="node-tag" :class="'tag-' + getTagClass(lastUndoNode.tag)">
+                {{ lastUndoNode.tag }}
+              </span>
+            </div>
+            <div v-if="lastUndoNode.cost_money || lastUndoNode.cost_time || lastUndoNode.cost_energy" class="undo-cost">
+              <span class="cost-label">消耗将返还:</span>
+              <span class="cost-item" v-if="lastUndoNode.cost_money">💰 +{{ lastUndoNode.cost_money }}</span>
+              <span class="cost-item" v-if="lastUndoNode.cost_time">⏱ +{{ lastUndoNode.cost_time }}</span>
+              <span class="cost-item" v-if="lastUndoNode.cost_energy">⚡ +{{ lastUndoNode.cost_energy }}</span>
+            </div>
+          </div>
+          
+          <div class="confirm-buttons">
+            <button class="btn btn-secondary" @click="showUndoConfirm = false">取消</button>
+            <button class="btn btn-warning" @click="executeUndo">确认撤销</button>
+          </div>
+        </div>
+      </div>
+      
       <div v-if="triggeredEvent" class="event-notification" :class="triggeredEvent.effect?.event_type">
         <div class="event-header">
           <span class="event-icon">{{ getEventIcon(triggeredEvent.effect?.event_type) }}</span>
@@ -88,6 +189,17 @@
           </span>
           <span class="strategy-score">({{ strategyAnalysis.score }}分)</span>
         </div>
+        
+        <button 
+          class="btn btn-undo"
+          :class="{ 'disabled': !canUndo || undoing }"
+          :disabled="!canUndo || undoing"
+          @click="confirmUndo"
+          :title="canUndo ? '撤销上一步选择' : (gameState.is_completed ? '游戏已结束' : '第1步无法撤销')"
+        >
+          <span class="undo-icon">↩️</span>
+          <span>撤销</span>
+        </button>
       </div>
       
       <div class="resource-bar">
@@ -405,8 +517,15 @@ export default {
       selectedNode: null,
       selectedPath: [],
       saving: false,
+      undoing: false,
       sessionId: null,
       hasActiveSession: false,
+      
+      showSessionConfirm: false,
+      pendingSession: null,
+      
+      showUndoConfirm: false,
+      lastUndoNode: null,
       
       gameState: {
         current_turn: 0,
@@ -431,6 +550,7 @@ export default {
         },
         selected_nodes: [],
         events_triggered: [],
+        history_stack: [],
         is_completed: false,
         outcome: null
       },
@@ -503,6 +623,12 @@ export default {
       if (type === '激进型') return 'aggressive';
       if (type === '保守型') return 'conservative';
       return 'moderate';
+    },
+    canUndo() {
+      if (this.gameState.is_completed) return false;
+      if (this.gameState.current_turn === 0) return false;
+      if (!this.gameState.history_stack || this.gameState.history_stack.length === 0) return false;
+      return true;
     },
     canSelectThisNode() {
       if (!this.selectedNode) return false;
@@ -586,22 +712,8 @@ export default {
         const latestSession = await gameApi.getLatest(scenarioId);
         if (latestSession.data && latestSession.data.has_active_session) {
           this.hasActiveSession = true;
-          const confirmed = confirm(
-            `检测到未完成的存档！\n` +
-            `当前回合: ${latestSession.data.game_state?.current_turn || 0} / ${latestSession.data.game_state?.max_turn || 15}\n\n` +
-            `是否继续上次的游戏？\n` +
-            `点击"取消"将开始新游戏。`
-          );
-          
-          if (confirmed) {
-            this.sessionId = latestSession.data.session_id;
-            this.gameState = latestSession.data.game_state;
-            this.selectedPath = this.gameState.selected_nodes?.map(n => n.id) || [];
-            this.stateDisplay = latestSession.data.state_display;
-            this.updateStrategyAnalysis();
-          } else {
-            await this.startNewGame();
-          }
+          this.pendingSession = latestSession.data;
+          this.showSessionConfirm = true;
         } else {
           await this.startNewGame();
         }
@@ -612,6 +724,31 @@ export default {
       } finally {
         this.loading = false;
       }
+    },
+    async continueSession() {
+      if (!this.pendingSession) return;
+      
+      this.showSessionConfirm = false;
+      this.sessionId = this.pendingSession.session_id;
+      this.gameState = this.pendingSession.game_state;
+      this.selectedPath = this.gameState.selected_nodes?.map(n => n.id) || [];
+      this.stateDisplay = this.pendingSession.state_display;
+      this.updateStrategyAnalysis();
+      this.pendingSession = null;
+    },
+    async startNewAndDiscard() {
+      this.showSessionConfirm = false;
+      
+      if (this.pendingSession && this.pendingSession.session_id) {
+        try {
+          await gameApi.deleteSession(this.pendingSession.session_id);
+        } catch (error) {
+          console.error('删除旧会话失败:', error);
+        }
+      }
+      
+      this.pendingSession = null;
+      await this.startNewGame();
     },
     async startNewGame() {
       const scenarioId = this.$route.params.id;
@@ -653,10 +790,84 @@ export default {
         },
         selected_nodes: [],
         events_triggered: [],
+        history_stack: [],
         is_completed: false,
         outcome: null
       };
       this.initialGameState = JSON.parse(JSON.stringify(this.gameState));
+    },
+    confirmUndo() {
+      if (!this.canUndo) return;
+      
+      const historyStack = this.gameState.history_stack;
+      if (historyStack && historyStack.length > 0) {
+        const lastState = historyStack[historyStack.length - 1];
+        this.lastUndoNode = lastState.selected_node;
+      }
+      
+      this.showUndoConfirm = true;
+    },
+    async executeUndo() {
+      if (!this.canUndo || this.undoing) return;
+      
+      this.undoing = true;
+      this.showUndoConfirm = false;
+      
+      try {
+        const response = await gameApi.undo(this.sessionId);
+        
+        if (response.data.success) {
+          this.gameState = response.data.game_state;
+          this.selectedPath = this.gameState.selected_nodes?.map(n => n.id) || [];
+          this.stateDisplay = response.data.state_display;
+          this.strategyAnalysis = response.data.strategy_analysis;
+        }
+      } catch (error) {
+        console.error('撤销失败:', error);
+        if (error.response?.data?.error) {
+          alert(error.response.data.error);
+        } else {
+          alert('撤销失败，请稍后重试');
+        }
+      } finally {
+        this.undoing = false;
+        this.lastUndoNode = null;
+      }
+    },
+    getWealthLevelName(level) {
+      const names = {
+        1: '极度紧张',
+        2: '较为紧张',
+        3: '基本稳定',
+        4: '较为充裕',
+        5: '非常充裕'
+      };
+      return names[level] || '未知';
+    },
+    getStressLevelName(level) {
+      const names = {
+        1: '极度高压',
+        2: '较高压力',
+        3: '正常水平',
+        4: '较低压力',
+        5: '轻松自如'
+      };
+      return names[level] || '未知';
+    },
+    getStageName(level) {
+      const names = {
+        1: '起步阶段',
+        2: '发展阶段',
+        3: '扩张阶段',
+        4: '成熟阶段',
+        5: '巅峰阶段'
+      };
+      return names[level] || '未知';
+    },
+    getStrategyClass(type) {
+      if (type === '激进型') return 'aggressive';
+      if (type === '保守型') return 'conservative';
+      return 'moderate';
     },
     handleNodeSelect(node) {
       this.selectedNode = node;
@@ -1773,5 +1984,277 @@ export default {
   display: flex;
   gap: 1rem;
   justify-content: flex-end;
+}
+
+.btn-undo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%);
+  color: white;
+}
+
+.btn-undo:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(255, 152, 0, 0.4);
+}
+
+.btn-undo.disabled,
+.btn-undo:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: #e0e0e0;
+  transform: none;
+  box-shadow: none;
+}
+
+.undo-icon {
+  font-size: 1rem;
+}
+
+.session-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1001;
+  animation: fadeIn 0.3s ease;
+}
+
+.session-dialog {
+  background: white;
+  border-radius: 16px;
+  max-width: 480px;
+  width: 90%;
+  overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.4s ease;
+}
+
+.session-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 1.5rem 0 1.5rem;
+}
+
+.session-icon {
+  font-size: 2rem;
+}
+
+.session-header h3 {
+  margin: 0;
+  color: #333;
+  font-size: 1.25rem;
+}
+
+.session-info {
+  padding: 1.5rem;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #eee;
+}
+
+.info-row:last-of-type {
+  border-bottom: none;
+}
+
+.info-label {
+  color: #666;
+  font-size: 0.9rem;
+}
+
+.info-value {
+  font-weight: 600;
+  color: #333;
+}
+
+.strategy-badge {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.strategy-badge.aggressive {
+  background: #fff3e0;
+  color: #ef6c00;
+}
+
+.strategy-badge.conservative {
+  background: #e3f2fd;
+  color: #1565c0;
+}
+
+.strategy-badge.moderate {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.resource-preview,
+.state-preview {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: #fafafa;
+  border-radius: 8px;
+}
+
+.resource-preview h4,
+.state-preview h4 {
+  margin: 0 0 0.75rem 0;
+  color: #555;
+  font-size: 0.9rem;
+}
+
+.resource-summary-small {
+  display: flex;
+  gap: 1rem;
+}
+
+.resource-summary-small .resource-item {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.state-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.state-items .state-item {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: #555;
+}
+
+.session-hint {
+  margin: 1rem 0 0 0;
+  padding: 0.75rem;
+  background: #fff3cd;
+  border-radius: 6px;
+  color: #856404;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.session-actions {
+  display: flex;
+  gap: 1rem;
+  padding: 1rem 1.5rem 1.5rem;
+}
+
+.session-actions .btn {
+  flex: 1;
+  padding: 0.875rem 1.5rem;
+  font-size: 0.95rem;
+}
+
+.undo-dialog {
+  max-width: 420px;
+}
+
+.undo-dialog .confirm-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.undo-dialog .confirm-icon {
+  font-size: 1.5rem;
+}
+
+.undo-dialog h3 {
+  margin: 0;
+}
+
+.undo-info {
+  background: #fafafa;
+  padding: 1rem;
+  border-radius: 8px;
+  margin-bottom: 1.5rem;
+}
+
+.undo-info p {
+  margin: 0 0 0.75rem 0;
+  color: #666;
+  font-size: 0.9rem;
+}
+
+.undo-node-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.node-action {
+  font-weight: 600;
+  color: #333;
+}
+
+.node-risk,
+.node-tag {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 3px;
+}
+
+.node-risk.risk-low,
+.node-tag.tag-stable {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.node-risk.risk-medium,
+.node-tag.tag-profit {
+  background: #fff3e0;
+  color: #ef6c00;
+}
+
+.node-risk.risk-high,
+.node-tag.tag-aggressive {
+  background: #ffebee;
+  color: #c62828;
+}
+
+.undo-cost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  background: #e8f5e9;
+  border-radius: 4px;
+}
+
+.cost-label {
+  font-size: 0.85rem;
+  color: #2e7d32;
+  font-weight: 500;
+}
+
+.cost-item {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #2e7d32;
 }
 </style>

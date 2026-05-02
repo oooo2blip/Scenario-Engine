@@ -121,12 +121,25 @@ router.get('/latest/:scenarioId', async (req, res) => {
         
         const session = await coreEngine.loadGameSession(latestSession.id);
         
+        const strategyType = session.game_state.strategy_profile?.type || '平衡';
+        const totalChoices = (session.game_state.strategy_profile?.aggressive_count || 0) + 
+                             (session.game_state.strategy_profile?.moderate_count || 0) + 
+                             (session.game_state.strategy_profile?.conservative_count || 0);
+        
         res.json({
             has_active_session: true,
             session_id: session.session_id,
             scenario_id: session.scenario_id,
             game_state: session.game_state,
             state_display: coreEngine.getStateDisplay(session.game_state.global_state),
+            session_info: {
+                current_turn: session.game_state.current_turn,
+                max_turn: session.game_state.max_turn,
+                strategy_type: strategyType,
+                total_choices: totalChoices,
+                resources: session.game_state.resources,
+                global_state: session.game_state.global_state
+            },
             created_at: session.created_at,
             updated_at: session.updated_at
         });
@@ -380,6 +393,99 @@ router.get('/state-display/:sessionId', async (req, res) => {
             session_id: sessionId,
             state_display: stateDisplay,
             raw_state: session.game_state.global_state
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.get('/can-undo/:sessionId', async (req, res) => {
+    const { sessionId } = req.params;
+    
+    try {
+        const session = await coreEngine.loadGameSession(sessionId);
+        
+        if (!session) {
+            res.status(404).json({ error: 'Session not found' });
+            return;
+        }
+        
+        const undoCheck = coreEngine.canUndo(session.game_state);
+        
+        res.json({
+            session_id: sessionId,
+            can_undo: undoCheck.can_undo,
+            reason: undoCheck.reason,
+            previous_state: undoCheck.previous_state
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.post('/undo', async (req, res) => {
+    const { session_id } = req.body;
+    
+    if (!session_id) {
+        res.status(400).json({ error: 'session_id is required' });
+        return;
+    }
+    
+    try {
+        const session = await coreEngine.loadGameSession(session_id);
+        
+        if (!session) {
+            res.status(404).json({ error: 'Session not found' });
+            return;
+        }
+        
+        const allNodes = await getTreeAsFlatList(session.scenario_id);
+        
+        const result = coreEngine.undoTurn(session.game_state, allNodes);
+        
+        if (!result.success) {
+            res.status(400).json({
+                error: result.message,
+                can_undo: false
+            });
+            return;
+        }
+        
+        await coreEngine.updateGameSession(session_id, result.game_state);
+        
+        res.json({
+            success: true,
+            session_id,
+            game_state: result.game_state,
+            undone_node: result.undone_node,
+            previous_turn: result.previous_turn,
+            state_display: coreEngine.getStateDisplay(result.game_state.global_state),
+            strategy_analysis: result.game_state.strategy_profile.type !== '平衡' || 
+                              result.game_state.strategy_profile.aggressive_count + 
+                              result.game_state.strategy_profile.moderate_count + 
+                              result.game_state.strategy_profile.conservative_count > 0
+                ? coreEngine.getStrategyAnalysis(result.game_state.strategy_profile)
+                : null
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.delete('/session/:sessionId', async (req, res) => {
+    const { sessionId } = req.params;
+    
+    try {
+        const result = await coreEngine.deleteGameSession(sessionId);
+        
+        if (!result.success) {
+            res.status(404).json({ error: 'Session not found or already deleted' });
+            return;
+        }
+        
+        res.json({
+            success: true,
+            message: 'Session deleted successfully'
         });
     } catch (err) {
         res.status(500).json({ error: err.message });
