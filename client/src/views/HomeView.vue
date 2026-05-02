@@ -48,6 +48,17 @@
               <strong>创建时间:</strong> {{ formatDate(scenario.created_at) }}
             </span>
           </div>
+          <div v-if="scenario.initial_money !== undefined" class="resource-meta">
+            <span class="resource-tag resource-money">
+              💰 {{ scenario.initial_money }}
+            </span>
+            <span class="resource-tag resource-time">
+              ⏱ {{ scenario.initial_time }}
+            </span>
+            <span class="resource-tag resource-energy">
+              ⚡ {{ scenario.initial_energy }}
+            </span>
+          </div>
           <div v-if="scenario.initial_state" class="initial-state">
             <strong>初始条件:</strong>
             <p>{{ scenario.initial_state }}</p>
@@ -245,6 +256,37 @@ export default {
 
 .meta-item {
   font-size: 0.9rem;
+}
+
+.resource-meta {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.resource-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 20px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.resource-money {
+  background-color: #e8f5e9;
+  color: #2e7d32;
+}
+
+.resource-time {
+  background-color: #e3f2fd;
+  color: #1565c0;
+}
+
+.resource-energy {
+  background-color: #fff3e0;
+  color: #e65100;
 }
 
 .initial-state {

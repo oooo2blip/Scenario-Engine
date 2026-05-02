@@ -29,4 +29,13 @@ export const pathApi = {
   calculateFinal: (pathData) => apiClient.post('/paths/calculate-final', pathData)
 };
 
+export const eventApi = {
+  getAll: (filters) => apiClient.get('/events', { params: filters }),
+  getById: (id) => apiClient.get(`/events/${id}`),
+  create: (data) => apiClient.post('/events', data),
+  update: (id, data) => apiClient.put(`/events/${id}`, data),
+  delete: (id) => apiClient.delete(`/events/${id}`),
+  batchCreate: (events) => apiClient.post('/events/batch', events)
+};
+
 export default apiClient;
