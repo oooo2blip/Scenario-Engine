@@ -117,6 +117,7 @@ function createTables() {
             global_state TEXT,
             strategy_profile TEXT,
             events_triggered TEXT,
+            history_stack TEXT,
             is_completed INTEGER DEFAULT 0,
             outcome_type TEXT,
             outcome_name TEXT,
@@ -263,6 +264,12 @@ function migrateTables() {
         } catch (e) {}
         try {
             dbInstance.run(`ALTER TABLE paths ADD COLUMN outcome_name TEXT`);
+        } catch (e) {}
+    }
+    
+    if (tableNames.includes('game_sessions')) {
+        try {
+            dbInstance.run(`ALTER TABLE game_sessions ADD COLUMN history_stack TEXT`);
         } catch (e) {}
     }
 }

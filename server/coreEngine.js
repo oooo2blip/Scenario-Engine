@@ -63,6 +63,7 @@ function initGameState(scenario) {
         },
         selected_nodes: [],
         events_triggered: [],
+        history_stack: [],
         is_completed: false,
         outcome: null
     };
@@ -399,7 +400,12 @@ function advanceTurn(gameState, selectedNode, allNodes) {
                 message: '资源不足'
             };
         }
-        
+    }
+    
+    const snapshot = createStateSnapshot(gameState, selectedNode);
+    gameState.history_stack.push(snapshot);
+    
+    if (!selectedNode.is_root) {
         gameState.resources.money -= (selectedNode.cost_money || 0);
         gameState.resources.time -= (selectedNode.cost_time || 0);
         gameState.resources.energy -= (selectedNode.cost_energy || 0);
@@ -437,6 +443,85 @@ function advanceTurn(gameState, selectedNode, allNodes) {
     };
 }
 
+function createStateSnapshot(gameState, selectedNode) {
+    return {
+        turn: gameState.current_turn,
+        resources: JSON.parse(JSON.stringify(gameState.resources)),
+        global_state: JSON.parse(JSON.stringify(gameState.global_state)),
+        strategy_profile: JSON.parse(JSON.stringify(gameState.strategy_profile)),
+        selected_nodes_count: gameState.selected_nodes.length,
+        events_triggered_count: gameState.events_triggered.length,
+        selected_node: selectedNode ? {
+            id: selectedNode.id,
+            action: selectedNode.action,
+            risk_level: selectedNode.risk_level,
+            tag: selectedNode.tag,
+            cost_money: selectedNode.cost_money,
+            cost_time: selectedNode.cost_time,
+            cost_energy: selectedNode.cost_energy
+        } : null
+    };
+}
+
+function canUndo(gameState) {
+    if (gameState.is_completed) {
+        return {
+            can_undo: false,
+            reason: '游戏已结束，无法撤销'
+        };
+    }
+    
+    if (!gameState.history_stack || gameState.history_stack.length === 0) {
+        return {
+            can_undo: false,
+            reason: '没有可撤销的操作'
+        };
+    }
+    
+    if (gameState.current_turn === 0) {
+        return {
+            can_undo: false,
+            reason: '游戏尚未开始任何操作'
+        };
+    }
+    
+    return {
+        can_undo: true,
+        reason: null,
+        previous_state: gameState.history_stack[gameState.history_stack.length - 1]
+    };
+}
+
+function undoTurn(gameState, allNodes) {
+    const undoCheck = canUndo(gameState);
+    if (!undoCheck.can_undo) {
+        return {
+            success: false,
+            message: undoCheck.reason
+        };
+    }
+    
+    const snapshot = gameState.history_stack.pop();
+    
+    gameState.current_turn = snapshot.turn;
+    gameState.resources = JSON.parse(JSON.stringify(snapshot.resources));
+    gameState.global_state = JSON.parse(JSON.stringify(snapshot.global_state));
+    gameState.strategy_profile = JSON.parse(JSON.stringify(snapshot.strategy_profile));
+    
+    gameState.selected_nodes = gameState.selected_nodes.slice(0, snapshot.selected_nodes_count);
+    gameState.events_triggered = gameState.events_triggered.slice(0, snapshot.events_triggered_count);
+    
+    gameState.is_completed = false;
+    gameState.outcome = null;
+    
+    return {
+        success: true,
+        game_state: { ...gameState },
+        undone_node: snapshot.selected_node,
+        previous_turn: snapshot.turn
+    };
+}
+
 async function saveGameSession(gameState, scenarioId) {
     const sessionData = {
         scenario_id: scenarioId,
@@ -447,6 +532,7 @@ async function saveGameSession(gameState, scenarioId) {
         global_state: JSON.stringify(gameState.global_state),
         strategy_profile: JSON.stringify(gameState.strategy_profile),
         events_triggered: JSON.stringify(gameState.events_triggered),
+        history_stack: JSON.stringify(gameState.history_stack),
         is_completed: gameState.is_completed ? 1 : 0,
         outcome_type: gameState.outcome?.type || null,
         outcome_name: gameState.outcome?.name || null
@@ -456,9 +542,9 @@ async function saveGameSession(gameState, scenarioId) {
         db.run(`
             INSERT INTO game_sessions (
                 scenario_id, current_turn, max_turn, node_ids, resources,
-                global_state, strategy_profile, events_triggered,
+                global_state, strategy_profile, events_triggered, history_stack,
                 is_completed, outcome_type, outcome_name, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         `, [
             sessionData.scenario_id,
             sessionData.current_turn,
@@ -468,6 +554,7 @@ async function saveGameSession(gameState, scenarioId) {
             sessionData.global_state,
             sessionData.strategy_profile,
             sessionData.events_triggered,
+            sessionData.history_stack,
             sessionData.is_completed,
             sessionData.outcome_type,
             sessionData.outcome_name
@@ -502,6 +589,7 @@ async function loadGameSession(sessionId) {
                 strategy_profile: JSON.parse(session.strategy_profile || '{}'),
                 selected_nodes: JSON.parse(session.node_ids || '[]'),
                 events_triggered: JSON.parse(session.events_triggered || '[]'),
+                history_stack: JSON.parse(session.history_stack || '[]'),
                 is_completed: session.is_completed === 1,
                 outcome: session.outcome_type ? {
                     type: session.outcome_type,
@@ -546,6 +634,7 @@ async function updateGameSession(sessionId, gameState) {
         global_state: JSON.stringify(gameState.global_state),
         strategy_profile: JSON.stringify(gameState.strategy_profile),
         events_triggered: JSON.stringify(gameState.events_triggered),
+        history_stack: JSON.stringify(gameState.history_stack),
         is_completed: gameState.is_completed ? 1 : 0,
         outcome_type: gameState.outcome?.type || null,
         outcome_name: gameState.outcome?.name || null
@@ -555,7 +644,7 @@ async function updateGameSession(sessionId, gameState) {
         db.run(`
             UPDATE game_sessions SET
                 current_turn = ?, max_turn = ?, node_ids = ?, resources = ?,
-                global_state = ?, strategy_profile = ?, events_triggered = ?,
+                global_state = ?, strategy_profile = ?, events_triggered = ?, history_stack = ?,
                 is_completed = ?, outcome_type = ?, outcome_name = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
         `, [
@@ -566,11 +655,26 @@ async function updateGameSession(sessionId, gameState) {
             sessionData.global_state,
             sessionData.strategy_profile,
             sessionData.events_triggered,
+            sessionData.history_stack,
             sessionData.is_completed,
             sessionData.outcome_type,
             sessionData.outcome_name,
             sessionId
         ], function(err) {
+            if (err) {
+                reject(err);
+                return;
+            }
+            resolve({ success: this.changes > 0 });
+        });
+    });
+}
+
+async function deleteGameSession(sessionId) {
+    return new Promise((resolve, reject) => {
+        db.run(`
+            DELETE FROM game_sessions WHERE id = ?
+        `, [sessionId], function(err) {
             if (err) {
                 reject(err);
                 return;
@@ -766,11 +870,15 @@ module.exports = {
     calculateOutcome,
     checkGameEnd,
     advanceTurn,
+    createStateSnapshot,
+    canUndo,
+    undoTurn,
     
     saveGameSession,
     loadGameSession,
     getLatestSession,
     updateGameSession,
+    deleteGameSession,
     
     saveOutcome,
     updateLeaderboard,
