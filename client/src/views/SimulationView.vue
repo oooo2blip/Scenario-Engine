@@ -115,21 +115,41 @@
             </div>
             
             <!-- 选择操作 -->
-            <div class="selection-actions" v-if="canSelectThisNode">
+            <div class="selection-actions" v-if="canSelectThisNode || canTruncateToThisNode">
               <div class="action-info">
-                <p v-if="selectedNode.children && selectedNode.children.length > 0">
+                <p v-if="canTruncateToThisNode">
+                  此节点已在路径中，点击"返回此节点"将截断路径到该位置。
+                </p>
+                <p v-else-if="selectedNode.children && selectedNode.children.length > 0">
                   选择此节点后，可继续从子节点中选择下一层。
                 </p>
                 <p v-else>
                   选择此节点后，路径将到达终点。
                 </p>
               </div>
-              <button 
-                class="btn btn-primary btn-select"
-                @click="selectNodeForPath"
-              >
-                {{ isNodeInPath ? '已选择' : '选择此节点' }}
-              </button>
+              <div class="action-buttons">
+                <button 
+                  v-if="canSelectThisNode && !isNodeInPath"
+                  class="btn btn-primary btn-select"
+                  @click="selectNodeForPath"
+                >
+                  选择此节点
+                </button>
+                <button 
+                  v-if="canTruncateToThisNode"
+                  class="btn btn-warning btn-select"
+                  @click="truncatePathToNode"
+                >
+                  返回此节点
+                </button>
+                <button 
+                  v-if="isNodeInPath && isLastNodeInPath"
+                  class="btn btn-secondary btn-select"
+                  disabled
+                >
+                  当前路径终点
+                </button>
+              </div>
             </div>
           </div>
           
@@ -201,6 +221,13 @@ export default {
     isNodeInPath() {
       return this.selectedNode && this.selectedPath.includes(this.selectedNode.id);
     },
+    isLastNodeInPath() {
+      if (!this.selectedNode || this.selectedPath.length === 0) return false;
+      return this.selectedPath[this.selectedPath.length - 1] === this.selectedNode.id;
+    },
+    canTruncateToThisNode() {
+      return this.isNodeInPath && !this.isLastNodeInPath;
+    },
     canSavePath() {
       return this.selectedPath.length > 0;
     }
@@ -233,14 +260,6 @@ export default {
     selectNodeForPath() {
       if (!this.selectedNode) return;
       
-      if (this.isNodeInPath) {
-        const index = this.selectedPath.indexOf(this.selectedNode.id);
-        if (index !== -1) {
-          this.selectedPath = this.selectedPath.slice(0, index + 1);
-        }
-        return;
-      }
-      
       if (this.selectedPath.length === 0) {
         if (this.selectedNode.is_root === 1 || this.selectedNode.level === 0) {
           this.selectedPath = [this.selectedNode.id];
@@ -264,7 +283,33 @@ export default {
         }
       }
     },
+    truncatePathToNode() {
+      if (!this.selectedNode || !this.isNodeInPath) return;
+      
+      const index = this.selectedPath.indexOf(this.selectedNode.id);
+      if (index === -1) return;
+      
+      const removedNodes = this.selectedPath.length - index - 1;
+      if (removedNodes > 0) {
+        const confirmed = confirm(
+          `确定要返回此节点吗？\n` +
+          `这将移除后面的 ${removedNodes} 个节点选择。\n` +
+          `当前选择的节点: "${this.selectedNode.action}"`
+        );
+        if (!confirmed) return;
+      }
+      
+      this.selectedPath = this.selectedPath.slice(0, index + 1);
+    },
     resetPath() {
+      if (this.selectedPath.length === 0) return;
+      
+      const confirmed = confirm(
+        '确定要重置路径吗？\n' +
+        `这将清空当前选择的 ${this.selectedPath.length} 个节点。`
+      );
+      if (!confirmed) return;
+      
       this.selectedPath = [];
     },
     async savePath() {
@@ -445,6 +490,20 @@ export default {
   background-color: #ffe0b2;
 }
 
+.btn-warning {
+  background-color: #fff3cd;
+  color: #856404;
+}
+
+.btn-warning:hover {
+  background-color: #ffeeba;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .main-content {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -570,5 +629,16 @@ export default {
   margin-top: 1rem;
   padding: 0.75rem 1.5rem;
   font-size: 1rem;
+}
+
+.action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.action-buttons .btn-select {
+  margin-top: 0;
 }
 </style>
